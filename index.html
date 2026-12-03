@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Spidy Splitter</title>
+<link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="logo">🕷️</div>
+    <h1>Spidy Splitter</h1>
+  </header>
+
+  <main>
+    <button id="pickBtn" class="pick-btn">📹 ဗီဒီယိုရွေးပါ</button>
+    <div id="pickHint" class="hint" hidden>ဖိုင်ရွေးနေသည်…</div>
+
+    <section id="fileCard" class="card" hidden>
+      <div class="file-name" id="fileName">—</div>
+      <div class="file-meta"><span id="fileDuration">—</span> · <span id="fileSize">—</span></div>
+      <div id="copyNote" class="copy-note" hidden>ဖိုင်ကို အသုံးပြုဖို့ ကူးယူနေသည်…</div>
+    </section>
+
+    <section id="splitCard" class="card" hidden>
+      <div class="label">ဖြတ်မယ့် အချိန်</div>
+      <div class="chunk-row">
+        <button id="minusBtn" class="step-btn" type="button">−</button>
+        <div id="chunkValue" class="chunk-value">1 မိနစ်</div>
+        <button id="plusBtn" class="step-btn" type="button">+</button>
+      </div>
+      <input id="chunkSlider" type="range" min="1" max="60" step="1" value="1" />
+      <div class="presets">
+        <button type="button" data-min="1" class="preset active">1 မိနစ်</button>
+        <button type="button" data-min="2" class="preset">2 မိနစ်</button>
+        <button type="button" data-min="5" class="preset">5 မိနစ်</button>
+        <button type="button" data-min="10" class="preset">10 မိနစ်</button>
+        <button type="button" data-min="30" class="preset">30 မိနစ်</button>
+      </div>
+      <button id="splitBtn" class="split-btn">ဖြတ်မယ်</button>
+    </section>
+
+    <section id="progressCard" class="card" hidden>
+      <div class="label" id="progressLabel">ဖြတ်နေသည်…</div>
+      <div class="bar"><div id="progressFill" class="fill"></div></div>
+      <div class="progress-meta"><span id="progressPct">0%</span> · <span id="progressPart">—</span> · <span id="elapsed">0:00</span></div>
+      <button id="cancelBtn" class="ghost-btn" type="button">ရပ်မယ်</button>
+    </section>
+
+    <section id="resultCard" class="card" hidden>
+      <div class="label">ဖြတ်ပြီးသားအပိုင်းများ</div>
+      <div id="resultList"></div>
+      <div class="saved-to" id="savedTo"></div>
+    </section>
+
+    <section id="pastCard" class="card" hidden>
+      <div class="label">အရင်က ဖြတ်ထားတာများ</div>
+      <div id="pastList"></div>
+    </section>
+
+    <div id="toast" class="toast" hidden></div>
+  </main>
+
+  <footer>Create By B.B.M.M</footer>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
