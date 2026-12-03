@@ -1,4 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import mascotUrl from './assets/spidy-mascot.webp';
+import iconUrl from './assets/icon-512.png';
 
 const Splitter = registerPlugin('Splitter', {
   web: {
@@ -13,6 +15,42 @@ const Splitter = registerPlugin('Splitter', {
 });
 
 const $ = (id) => document.getElementById(id);
+// Home screen assets.
+$('mascotImg').src = mascotUrl;
+$('headerIcon').src = iconUrl;
+
+// Minimal sound toggle (localStorage flag, short tap beep via WebAudio).
+let soundOn = localStorage.getItem('spidy-sound') !== 'off';
+const soundBtn = $('soundBtn');
+function refreshSoundBtn() { soundBtn.textContent = soundOn ? '🔊' : '🔇'; }
+refreshSoundBtn();
+soundBtn.addEventListener('click', () => {
+  soundOn = !soundOn;
+  localStorage.setItem('spidy-sound', soundOn ? 'on' : 'off');
+  refreshSoundBtn();
+});
+function tapSound() {
+  if (!soundOn) return;
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine'; o.frequency.value = 660;
+    g.gain.setValueAtTime(0.15, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.15);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(); o.stop(ctx.currentTime + 0.16);
+    o.onended = () => ctx.close();
+  } catch (e) { /* sound is best-effort */ }
+}
+
+const homeScreen = $('homeScreen'), splitterScreen = $('splitterScreen'),
+  appFooter = $('appFooter'), mascotBtn = $('mascotBtn'), tapText = $('tapText'),
+  pickHintHome = $('pickHintHome');
+function showSplitterScreen() {
+  homeScreen.hidden = true;
+  splitterScreen.hidden = false;
+  appFooter.hidden = false;
+}
 const pickBtn = $('pickBtn'), pickHint = $('pickHint');
 const fileCard = $('fileCard'), fileName = $('fileName'), fileDuration = $('fileDuration'),
   fileSize = $('fileSize'), copyNote = $('copyNote');
@@ -98,9 +136,11 @@ function partRow(p) {
   return row;
 }
 
-pickBtn.addEventListener('click', async () => {
+async function doPick() {
+  tapSound();
   if (!Capacitor.isNativePlatform()) { toast('APK မှာပဲ အလုပ်လုပ်ပါတယ်'); return; }
   pickHint.hidden = false;
+  pickHintHome.hidden = false;
   try {
     const r = await Splitter.pickVideo();
     picked = r;
@@ -113,13 +153,19 @@ pickBtn.addEventListener('click', async () => {
     resultCard.hidden = true;
     resultList.innerHTML = '';
     refreshSplitBtn();
+    showSplitterScreen();
   } catch (e) {
     if (e && /cancel/i.test(e.message || '')) { /* user backed out of picker */ }
     else toast('ဗီဒီယို ရွေးမရပါ: ' + (e && e.message ? e.message : e));
   } finally {
     pickHint.hidden = true;
+    pickHintHome.hidden = true;
   }
-});
+}
+
+pickBtn.addEventListener('click', doPick);
+mascotBtn.addEventListener('click', doPick);
+tapText.addEventListener('click', doPick);
 
 $('minusBtn').addEventListener('click', () => { chunkMin = Math.max(1, chunkMin - 1); refreshSplitBtn(); });
 $('plusBtn').addEventListener('click', () => { chunkMin = Math.min(60, chunkMin + 1); refreshSplitBtn(); });

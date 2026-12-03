@@ -8,12 +8,24 @@
 </head>
 <body>
 <div id="app">
-  <header>
-    <div class="logo">🕷️</div>
-    <h1>Spidy Splitter</h1>
+  <header class="app-header">
+    <img id="headerIcon" class="header-icon" alt="Spidy" />
+    <div class="header-title">
+      <h1>Spidy Splitter</h1>
+      <div class="subtitle">ဗီဒီယိုကို အပိုင်းပိုင်း မြန်မြန် ဖြတ်လိုက်ပါ</div>
+    </div>
+    <button id="soundBtn" class="sound-btn" type="button" aria-label="အသံ ဖွင့်/ပိတ်">🔊</button>
   </header>
 
-  <main>
+  <section id="homeScreen" class="home-screen">
+    <button id="mascotBtn" class="mascot-card" type="button" aria-label="Spidy လေးကို နှိပ်ပါ">
+      <img id="mascotImg" class="mascot-img" alt="Spidy လေး" />
+    </button>
+    <div id="tapText" class="tap-text">Spidy လေးကို နှိပ်ပါ</div>
+    <div id="pickHintHome" class="hint" hidden>ဖိုင်ရွေးနေသည်…</div>
+  </section>
+
+  <main id="splitterScreen" hidden>
     <button id="pickBtn" class="pick-btn">📹 ဗီဒီယိုရွေးပါ</button>
     <div id="pickHint" class="hint" hidden>ဖိုင်ရွေးနေသည်…</div>
 
@@ -62,7 +74,7 @@
     <div id="toast" class="toast" hidden></div>
   </main>
 
-  <footer>Create By B.B.M.M</footer>
+  <footer id="appFooter" hidden>Create By B.B.M.M</footer>
 </div>
 <script type="module" src="/src/main.js"></script>
 </body>
