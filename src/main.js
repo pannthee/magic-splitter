@@ -65,6 +65,9 @@ const toastEl = $('toast');
 
 let picked = null;        // { name, durationMs, sizeBytes, directPath, copied }
 let chunkMin = 1;
+let splitMode = 'minutes'; // 'minutes' | 'count'
+let mergeLast = false;     // minutes mode: merge a short last part into the previous part
+let partCountN = 4;        // count mode: 2–20 equal parts
 let splitStartMs = 0;
 let elapsedTimer = null;
 let toastTimer = null;
@@ -92,9 +95,35 @@ function toast(msg, ms = 4500) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms);
 }
-function partCount() {
-  if (!picked || !picked.durationMs) return 0;
-  return Math.max(1, Math.ceil(picked.durationMs / (chunkMin * 60000)));
+/** Split plan: explicit {startMs, durationMs} boundaries, so web and
+ *  native agree exactly. Minutes mode: uniform chunks; if mergeLast is
+ *  on and the last part is a short remainder, fold it into the previous
+ *  part (e.g. 123 min @ 30 min -> 4 parts, last 33:00). Count mode:
+ *  N equal parts (e.g. 123 min / 4 -> 30:45 each). */
+function computePlan() {
+  if (!picked || !picked.durationMs) return [];
+  const dur = picked.durationMs;
+  if (splitMode === 'count') {
+    const n = Math.max(2, Math.min(20, partCountN));
+    const plan = [];
+    for (let i = 0; i < n; i++) {
+      const start = Math.round((dur * i) / n);
+      const end = Math.round((dur * (i + 1)) / n);
+      plan.push({ startMs: start, durationMs: end - start });
+    }
+    return plan;
+  }
+  const chunkMs = chunkMin * 60000;
+  let n = Math.max(1, Math.ceil(dur / chunkMs));
+  const remainder = dur % chunkMs;
+  if (mergeLast && n > 1 && remainder > 0) n -= 1; // fold tail into previous part
+  const plan = [];
+  for (let i = 0; i < n; i++) {
+    const start = i * chunkMs;
+    const end = (i === n - 1) ? dur : Math.min(dur, start + chunkMs);
+    plan.push({ startMs: start, durationMs: end - start });
+  }
+  return plan;
 }
 function refreshSplitBtn() {
   chunkValue.textContent = `${chunkMin} မိနစ်`;
@@ -102,7 +131,24 @@ function refreshSplitBtn() {
   document.querySelectorAll('.preset').forEach((b) => {
     b.classList.toggle('active', Number(b.dataset.min) === chunkMin);
   });
-  if (picked) splitBtn.textContent = `${chunkMin} မိနစ် ဖြတ်မယ် · ${partCount()} ပိုင်း`;
+  $('countValue').textContent = `${partCountN} ပိုင်း`;
+  $('countSlider').value = String(partCountN);
+  $('modeMinutesBtn').classList.toggle('active', splitMode === 'minutes');
+  $('modeCountBtn').classList.toggle('active', splitMode === 'count');
+  $('minutesPane').hidden = splitMode !== 'minutes';
+  $('countPane').hidden = splitMode !== 'count';
+  if (!picked) return;
+  const plan = computePlan();
+  const lastDur = plan.length ? plan[plan.length - 1].durationMs : 0;
+  if (splitMode === 'count') {
+    splitBtn.textContent = `${plan.length} ပိုင်း ဖြတ်မယ် · တစ်ပိုင်း ${fmtDuration(plan.length ? plan[0].durationMs : 0)}`;
+    $('planLine').textContent = `အပိုင်း ${plan.length} ပိုင်း · တစ်ပိုင်း ${fmtDuration(plan.length ? plan[0].durationMs : 0)} စီ`;
+  } else {
+    splitBtn.textContent = `${chunkMin} မိနစ် ဖြတ်မယ် · ${plan.length} ပိုင်း`;
+    $('planLine').textContent = mergeLast && plan.length > 1 && (picked.durationMs % (chunkMin * 60000)) > 0
+      ? `အပိုင်း ${plan.length} ပိုင်း · နောက်ဆုံးအပိုင်း ${fmtDuration(lastDur)}`
+      : `အပိုင်း ${plan.length} ပိုင်း${plan.length ? ` · နောက်ဆုံးအပိုင်း ${fmtDuration(lastDur)}` : ''}`;
+  }
 }
 function partRow(p) {
   const row = document.createElement('div');
@@ -167,6 +213,13 @@ pickBtn.addEventListener('click', doPick);
 mascotBtn.addEventListener('click', doPick);
 tapText.addEventListener('click', doPick);
 
+$('modeMinutesBtn').addEventListener('click', () => { splitMode = 'minutes'; refreshSplitBtn(); });
+$('modeCountBtn').addEventListener('click', () => { splitMode = 'count'; refreshSplitBtn(); });
+$('mergeSwitch').addEventListener('change', (e) => { mergeLast = e.target.checked; refreshSplitBtn(); });
+$('countMinusBtn').addEventListener('click', () => { partCountN = Math.max(2, partCountN - 1); refreshSplitBtn(); });
+$('countPlusBtn').addEventListener('click', () => { partCountN = Math.min(20, partCountN + 1); refreshSplitBtn(); });
+$('countSlider').addEventListener('input', () => { partCountN = Number($('countSlider').value); refreshSplitBtn(); });
+
 $('minusBtn').addEventListener('click', () => { chunkMin = Math.max(1, chunkMin - 1); refreshSplitBtn(); });
 $('plusBtn').addEventListener('click', () => { chunkMin = Math.min(60, chunkMin + 1); refreshSplitBtn(); });
 chunkSlider.addEventListener('input', () => { chunkMin = Number(chunkSlider.value); refreshSplitBtn(); });
@@ -176,7 +229,9 @@ document.querySelectorAll('.preset').forEach((b) => {
 
 splitBtn.addEventListener('click', async () => {
   if (!picked) { toast('အရင် ဗီဒီယို ရွေးပါ'); return; }
-  const total = partCount();
+  const plan = computePlan();
+  if (!plan.length) { toast('ဖြတ်ဖို့ အပိုင်း မရှိပါ'); return; }
+  const total = plan.length;
   progressCard.hidden = false;
   resultCard.hidden = true;
   splitBtn.disabled = true;
@@ -189,7 +244,8 @@ splitBtn.addEventListener('click', async () => {
   progressPart.textContent = `အပိုင်း 1/${total}`;
   progressLabel.textContent = 'ဖြတ်နေသည်…';
   try {
-    const r = await Splitter.splitVideo({ chunkMinutes: chunkMin });
+    // Explicit boundaries: web and native agree exactly on every part.
+    const r = await Splitter.splitVideo({ parts: plan });
     clearInterval(elapsedTimer);
     progressCard.hidden = true;
     resultList.innerHTML = '';
@@ -216,13 +272,24 @@ async function loadPast() {
   if (!Capacitor.isNativePlatform()) return;
   try {
     const r = await Splitter.listParts();
-    const parts = r.parts || [];
+    // Parts cleared with "အားလုံး ရှင်းမယ်" stay hidden until a newer
+    // split adds fresh parts; the files themselves are never deleted.
+    const clearedAt = Number(localStorage.getItem('spidy-history-cleared-at') || 0);
+    const parts = (r.parts || []).filter((p) => !clearedAt || !p.dateMs || p.dateMs > clearedAt);
     if (!parts.length) { pastCard.hidden = true; return; }
     pastList.innerHTML = '';
     parts.forEach((p) => pastList.appendChild(partRow(p)));
     pastCard.hidden = false;
   } catch (e) { /* past list is best-effort */ }
 }
+
+$('clearHistoryBtn').addEventListener('click', () => {
+  // Display-only clear: the video files stay in Documents/SpidySplitter/.
+  localStorage.setItem('spidy-history-cleared-at', String(Date.now()));
+  pastList.innerHTML = '';
+  pastCard.hidden = true;
+  toast('မှတ်တမ်း ရှင်းပြီးပါပြီ · ဖိုင်တွေ မဖျက်ပါ');
+});
 
 // Live progress from the native plugin (per-part + overall %).
 if (Capacitor.isNativePlatform()) {
@@ -236,6 +303,7 @@ if (Capacitor.isNativePlatform()) {
     copyNote.hidden = false;
     copyNote.textContent = `ဖိုင်ကို အသုံးပြုဖို့ ကူးယူနေသည်… ${Math.round(ev.progress || 0)}%`;
   });
-  loadPast();
+  // History lives on the splitter screen only: it is loaded after a
+  // successful split, never on the home/mascot screen.
 }
 refreshSplitBtn();

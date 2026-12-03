@@ -22,6 +22,19 @@
       <img id="mascotImg" class="mascot-img" alt="Spidy လေး" />
     </button>
     <div id="tapText" class="tap-text">Spidy လေးကို နှိပ်ပါ</div>
+    <div class="feat-chips">
+      <span class="chip"><i class="dot dot-red"></i>GB ဖိုင်ကြီးလည်း ရတယ်</span>
+      <span class="chip"><i class="dot dot-blue"></i>Re-encode မလုပ် — မြန်တယ်</span>
+      <span class="chip"><i class="dot dot-green"></i>ဖုန်းထဲမှာပဲ ဖြတ်တယ်</span>
+    </div>
+    <section class="how-card">
+      <div class="how-title">ဘယ်လို သုံးမလဲ</div>
+      <ol class="how-steps">
+        <li>Spidy ကို နှိပ်ပြီး ဗီဒီယို ရွေး</li>
+        <li>မိနစ် / အပိုင်းအရေအတွက် ရွေး</li>
+        <li>ဖြတ်ပြီး Download လုပ်</li>
+      </ol>
+    </section>
     <div id="pickHintHome" class="hint" hidden>ဖိုင်ရွေးနေသည်…</div>
   </section>
 
@@ -36,20 +49,47 @@
     </section>
 
     <section id="splitCard" class="card" hidden>
-      <div class="label">ဖြတ်မယ့် အချိန်</div>
-      <div class="chunk-row">
-        <button id="minusBtn" class="step-btn" type="button">−</button>
-        <div id="chunkValue" class="chunk-value">1 မိနစ်</div>
-        <button id="plusBtn" class="step-btn" type="button">+</button>
+      <div class="label">ဘယ်လို ဖြတ်မလဲ</div>
+      <div class="mode-tabs">
+        <button id="modeMinutesBtn" type="button" class="mode-tab active">မိနစ်နဲ့ ဖြတ်</button>
+        <button id="modeCountBtn" type="button" class="mode-tab">အပိုင်းအရေအတွက်နဲ့ ဖြတ်</button>
       </div>
-      <input id="chunkSlider" type="range" min="1" max="60" step="1" value="1" />
-      <div class="presets">
-        <button type="button" data-min="1" class="preset active">1 မိနစ်</button>
-        <button type="button" data-min="2" class="preset">2 မိနစ်</button>
-        <button type="button" data-min="5" class="preset">5 မိနစ်</button>
-        <button type="button" data-min="10" class="preset">10 မိနစ်</button>
-        <button type="button" data-min="30" class="preset">30 မိနစ်</button>
+
+      <div id="minutesPane">
+        <div class="label sub-label">ဖြတ်မယ့် အချိန်</div>
+        <div class="chunk-row">
+          <button id="minusBtn" class="step-btn" type="button">−</button>
+          <div id="chunkValue" class="chunk-value">1 မိနစ်</div>
+          <button id="plusBtn" class="step-btn" type="button">+</button>
+        </div>
+        <input id="chunkSlider" type="range" min="1" max="60" step="1" value="1" />
+        <div class="presets">
+          <button type="button" data-min="1" class="preset active">1 မိနစ်</button>
+          <button type="button" data-min="2" class="preset">2 မိနစ်</button>
+          <button type="button" data-min="5" class="preset">5 မိနစ်</button>
+          <button type="button" data-min="10" class="preset">10 မိနစ်</button>
+          <button type="button" data-min="30" class="preset">30 မိနစ်</button>
+        </div>
+        <label class="switch-row">
+          <span class="switch-label">နောက်ဆုံးအပိုင်း ပေါင်းမယ်</span>
+          <span class="switch-desc">နောက်ဆုံးမှာ ကျန်တဲ့ အပိုင်းတိုလေးကို ရှေ့အပိုင်းထဲ ပေါင်းထည့်မယ်</span>
+          <input id="mergeSwitch" type="checkbox" />
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+        </label>
       </div>
+
+      <div id="countPane" hidden>
+        <div class="label sub-label">အပိုင်းအရေအတွက်</div>
+        <div class="chunk-row">
+          <button id="countMinusBtn" class="step-btn" type="button">−</button>
+          <div id="countValue" class="chunk-value">4 ပိုင်း</div>
+          <button id="countPlusBtn" class="step-btn" type="button">+</button>
+        </div>
+        <input id="countSlider" type="range" min="2" max="20" step="1" value="4" />
+        <div class="plan-note">ဗီဒီယိုကို အညီအမျှ ခွဲပေးမယ်</div>
+      </div>
+
+      <div id="planLine" class="plan-line"></div>
       <button id="splitBtn" class="split-btn">ဖြတ်မယ်</button>
     </section>
 
@@ -67,7 +107,10 @@
     </section>
 
     <section id="pastCard" class="card" hidden>
-      <div class="label">အရင်က ဖြတ်ထားတာများ</div>
+      <div class="past-head">
+        <div class="label past-label">ဖြတ်ပြီးသား မှတ်တမ်း</div>
+        <button id="clearHistoryBtn" class="clear-btn" type="button">အားလုံး ရှင်းမယ်</button>
+      </div>
       <div id="pastList"></div>
     </section>
 
