@@ -13,6 +13,9 @@
 # App (it only carries text files), so they are stored in the repo as
 # android-res-images.tar.gz.b64 (base64 tarball) and restored by the
 # "Restore binary image assets" step below. Do not delete that file.
+# Same for the web image assets (Spidy mascot + header icon): they live in
+# web-assets.tar.gz.b64 and are restored by the "Restore web image assets"
+# step before the web build. Do not delete that file either.
 name: Build Spidy Splitter APK
 
 on:
@@ -32,6 +35,15 @@ jobs:
         run: |
           base64 -d android-res-images.tar.gz.b64 | tar -xz
           ls android/app/src/main/res/mipmap-xxxhdpi/ icon-512.png
+
+      # Web image assets (Spidy mascot webp + header icon png) are stored
+      # as a base64 tarball for the same reason — the GitHub App cannot
+      # push binary files. Restore them before the web build, which
+      # imports them from src/assets/.
+      - name: Restore web image assets
+        run: |
+          base64 -d web-assets.tar.gz.b64 | tar -xz
+          ls src/assets/spidy-mascot.webp src/assets/icon-512.png
 
       - name: Set up Node
         uses: actions/setup-node@v4
