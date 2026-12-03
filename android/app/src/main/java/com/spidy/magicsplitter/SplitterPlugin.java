@@ -56,8 +56,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * and that copy is split instead.
  *
  * Cutting with `-c copy` lands on keyframes, so a part boundary can shift
- * by a few seconds from the requested minute mark. The last part is
- * always the remainder. This is the price of not re-encoding — a GB
+ * by a few seconds from the requested minute mark. Part boundaries come
+ * from the web UI as explicit {startMs, durationMs} pairs (minute mode,
+ * optionally merging a short last part into the previous one, or count
+ * mode with N equal parts). This is the price of not re-encoding — a GB
  * re-encode would take far longer and need far more battery.
  */
 @CapacitorPlugin(name = "Splitter")
@@ -240,13 +242,57 @@ public class SplitterPlugin extends Plugin {
             call.reject("no video picked (or its duration is unknown)");
             return;
         }
-        int chunkMinutes = call.getInt("chunkMinutes", 1);
-        if (chunkMinutes < 1) chunkMinutes = 1;
-        if (chunkMinutes > 60) chunkMinutes = 60;
-        final long chunkMs = chunkMinutes * 60000L;
-        final int totalParts = (int) Math.max(1,
-                Math.ceil((double) inputDurationMs / chunkMs));
+        // Explicit boundaries from the web UI (preferred): each part is
+        // {startMs, durationMs}, computed by the split-plan logic so web
+        // and native agree exactly (minute mode with merge-last, or
+        // count mode with N equal parts). Falls back to the old uniform
+        // chunkMinutes mode when no parts array is supplied.
+        final long[][] bounds = parseBounds(call);
         final String base = stripExtension(inputName);
+        if (bounds != null && bounds.length > 0) {
+            splitWithBounds(call, bounds, base);
+            return;
+        }
+        {
+            int chunkMinutes = call.getInt("chunkMinutes", 1);
+            if (chunkMinutes < 1) chunkMinutes = 1;
+            if (chunkMinutes > 60) chunkMinutes = 60;
+            final long chunkMs = chunkMinutes * 60000L;
+            int totalParts = (int) Math.max(1,
+                    Math.ceil((double) inputDurationMs / chunkMs));
+            // Rebuild as explicit bounds so the loop below is uniform.
+            final long[][] fb = new long[totalParts][2];
+            for (int i = 0; i < totalParts; i++) {
+                long startMs = (long) i * chunkMs;
+                fb[i][0] = startMs;
+                fb[i][1] = Math.min(chunkMs, inputDurationMs - startMs);
+            }
+            splitWithBounds(call, fb, base);
+        }
+    }
+
+    /** Parse an optional "parts" JSArray of {startMs, durationMs}. */
+    private long[][] parseBounds(PluginCall call) {
+        try {
+            JSArray arr = call.getArray("parts");
+            if (arr == null || arr.length() == 0) return null;
+            long[][] out = new long[arr.length()][2];
+            for (int i = 0; i < arr.length(); i++) {
+                JSObject o = arr.getJSONObject(i);
+                long start = (long) o.optDouble("startMs", -1);
+                long dur = (long) o.optDouble("durationMs", -1);
+                if (start < 0 || dur <= 0) return null;
+                out[i][0] = start;
+                out[i][1] = dur;
+            }
+            return out;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void splitWithBounds(PluginCall call, final long[][] bounds, final String base) {
+        final int totalParts = bounds.length;
 
         cancelRequested.set(false);
         lastLogs.clear();
@@ -262,8 +308,8 @@ public class SplitterPlugin extends Plugin {
                         return;
                     }
                     final int partIndex = i;
-                    long startMs = (long) i * chunkMs;
-                    long durMs = Math.min(chunkMs, inputDurationMs - startMs);
+                    long startMs = bounds[i][0];
+                    long durMs = bounds[i][1];
                     String outName = String.format(Locale.US, "%s_part%02d.mp4", base, i + 1);
                     File outTmp = new File(workDir, outName);
 
