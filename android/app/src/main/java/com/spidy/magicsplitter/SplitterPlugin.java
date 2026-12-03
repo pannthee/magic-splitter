@@ -302,7 +302,7 @@ public class SplitterPlugin extends Plugin {
                                 // often stalls on -c copy (see above), so
                                 // the log line above is the real progress.
                                 emitPartProgress(partIndex, totalParts,
-                                        stats.getTime(), durMs);
+                                        (long) stats.getTime(), durMs);
                             });
                     latch.await();
                     if (cancelRequested.get()) {
