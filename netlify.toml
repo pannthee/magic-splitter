@@ -1,5 +1,7 @@
 [build]
-  command = "npm run build"
+  # Restore the mascot + icon (they live in the repo only as web-assets.tar.gz.b64)
+  # before Vite builds — main.js imports them from src/assets/.
+  command = "base64 -d web-assets.tar.gz.b64 | tar -xz && npm run build"
   publish = "dist"
 
 [build.environment]
