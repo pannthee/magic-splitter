@@ -40,12 +40,14 @@
 
   <main id="splitterScreen" hidden>
     <button id="pickBtn" class="pick-btn">📹 ဗီဒီယိုရွေးပါ</button>
+    <input id="webFileInput" type="file" accept="video/*" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" />
     <div id="pickHint" class="hint" hidden>ဖိုင်ရွေးနေသည်…</div>
 
     <section id="fileCard" class="card" hidden>
       <div class="file-name" id="fileName">—</div>
       <div class="file-meta"><span id="fileDuration">—</span> · <span id="fileSize">—</span></div>
       <div id="copyNote" class="copy-note" hidden>ဖိုင်ကို အသုံးပြုဖို့ ကူးယူနေသည်…</div>
+      <div id="webWarn" class="warn-note" hidden></div>
     </section>
 
     <section id="splitCard" class="card" hidden>
@@ -103,6 +105,7 @@
     <section id="resultCard" class="card" hidden>
       <div class="label">ဖြတ်ပြီးသားအပိုင်းများ</div>
       <div id="resultList"></div>
+      <button id="zipBtn" class="split-btn zip-btn" type="button" hidden>📦 အားလုံး ZIP နဲ့ Download လုပ်မယ်</button>
       <div class="saved-to" id="savedTo"></div>
     </section>
 

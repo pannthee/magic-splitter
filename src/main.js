@@ -14,6 +14,8 @@ const Splitter = registerPlugin('Splitter', {
   },
 });
 
+const isNative = Capacitor.isNativePlatform();
+
 const $ = (id) => document.getElementById(id);
 // Home screen assets.
 $('mascotImg').src = mascotUrl;
@@ -63,7 +65,7 @@ const resultCard = $('resultCard'), resultList = $('resultList'), savedTo = $('s
 const pastCard = $('pastCard'), pastList = $('pastList');
 const toastEl = $('toast');
 
-let picked = null;        // { name, durationMs, sizeBytes, directPath, copied }
+let picked = null;        // { name, durationMs, sizeBytes, directPath, copied } (+ file in web)
 let chunkMin = 1;
 let splitMode = 'minutes'; // 'minutes' | 'count'
 let mergeLast = false;     // minutes mode: merge a short last part into the previous part
@@ -166,25 +168,39 @@ function partRow(p) {
   openBtn.className = 'mini-btn';
   openBtn.type = 'button';
   openBtn.textContent = 'ဖွင့်မယ်';
-  openBtn.onclick = async () => {
-    try { await Splitter.openPart({ uri: p.uri, name: p.name }); }
-    catch (e) { toast('ဖွင့်မရပါ: ' + (e && e.message ? e.message : e)); }
+  openBtn.onclick = () => {
+    if (p.url) { window.open(p.url, '_blank'); return; } // web part (blob URL)
+    Splitter.openPart({ uri: p.uri, name: p.name })
+      .catch((e) => toast('ဖွင့်မရပါ: ' + (e && e.message ? e.message : e)));
   };
-  const shareBtn = document.createElement('button');
-  shareBtn.className = 'mini-btn';
-  shareBtn.type = 'button';
-  shareBtn.textContent = 'မျှဝေမယ်';
-  shareBtn.onclick = async () => {
-    try { await Splitter.sharePart({ uri: p.uri, name: p.name }); }
-    catch (e) { toast('မျှဝေမရပါ: ' + (e && e.message ? e.message : e)); }
-  };
-  row.append(info, openBtn, shareBtn);
+  const actionBtn = document.createElement('button');
+  actionBtn.className = 'mini-btn';
+  actionBtn.type = 'button';
+  if (p.url) {
+    // Web part: download the blob directly.
+    actionBtn.textContent = 'Download';
+    actionBtn.onclick = () => {
+      const a = document.createElement('a');
+      a.href = p.url;
+      a.download = p.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    };
+  } else {
+    actionBtn.textContent = 'မျှဝေမယ်';
+    actionBtn.onclick = async () => {
+      try { await Splitter.sharePart({ uri: p.uri, name: p.name }); }
+      catch (e) { toast('မျှဝေမရပါ: ' + (e && e.message ? e.message : e)); }
+    };
+  }
+  row.append(info, openBtn, actionBtn);
   return row;
 }
 
 async function doPick() {
   tapSound();
-  if (!Capacitor.isNativePlatform()) { toast('APK မှာပဲ အလုပ်လုပ်ပါတယ်'); return; }
+  if (!isNative) { $('webFileInput').click(); return; } // web: browser file picker
   pickHint.hidden = false;
   pickHintHome.hidden = false;
   try {
@@ -207,6 +223,146 @@ async function doPick() {
     pickHint.hidden = true;
     pickHintHome.hidden = true;
   }
+}
+
+// ---- Web pick: browser file input + <video> metadata probe ----
+function probeDuration(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const v = document.createElement('video');
+    v.preload = 'metadata';
+    v.onloadedmetadata = () => { const d = v.duration; URL.revokeObjectURL(url); resolve(d * 1000); };
+    v.onerror = () => { URL.revokeObjectURL(url); reject(new Error('metadata')); };
+    v.src = url;
+  });
+}
+$('webFileInput').addEventListener('change', async () => {
+  const input = $('webFileInput');
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  pickHint.hidden = false;
+  pickHintHome.hidden = false;
+  try {
+    const durationMs = await probeDuration(file);
+    if (!durationMs || !Number.isFinite(durationMs)) throw new Error('ဗီဒီယို အချိန် ဖတ်မရပါ');
+    picked = { name: file.name, durationMs, sizeBytes: file.size, file };
+    fileName.textContent = file.name;
+    fileDuration.textContent = fmtDuration(durationMs);
+    fileSize.textContent = fmtSize(file.size);
+    copyNote.hidden = true;
+    const warn = $('webWarn');
+    if (file.size > 1073741824) {
+      warn.textContent = `ဖိုင်ကြီးတယ် (${fmtSize(file.size)}) — browser မှာ memory မလောက်ရင် ဖြတ်မရနိုင်ပါ။ GB ဖိုင်ကြီးအတွက် APK သုံးပါ။`;
+      warn.hidden = false;
+    } else warn.hidden = true;
+    fileCard.hidden = false;
+    splitCard.hidden = false;
+    resultCard.hidden = true;
+    resultList.innerHTML = '';
+    $('zipBtn').hidden = true;
+    refreshSplitBtn();
+    showSplitterScreen();
+  } catch (e) {
+    toast('ဗီဒီယို ရွေးမရပါ: ' + (e && e.message ? e.message : e));
+  } finally {
+    pickHint.hidden = true;
+    pickHintHome.hidden = true;
+  }
+});
+
+// ---- Web splitter (ffmpeg.wasm, browser only; single-threaded core,
+//      so no SharedArrayBuffer / COOP+COEP headers are needed) ----
+let ffmpeg = null, ffmpegLoading = null, ffmpegUtil = null;
+let webCancelled = false, webProgressCtx = null;
+let webParts = [];    // current result parts (blob URLs)
+let webHistory = [];  // session-only history (blob URLs live until reload)
+const FFMPEG_CORE_BASE = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm';
+
+function setProgress(overall, part, total) {
+  const o = Math.max(0, Math.min(100, Math.round(overall)));
+  progressFill.style.width = o + '%';
+  progressPct.textContent = o + '%';
+  if (part && total) progressPart.textContent = `အပိုင်း ${part}/${total}`;
+}
+
+async function ensureFfmpeg() {
+  if (ffmpeg) return ffmpeg;
+  if (ffmpegLoading) return ffmpegLoading;
+  ffmpegLoading = (async () => {
+    const [{ FFmpeg }, util] = await Promise.all([import('@ffmpeg/ffmpeg'), import('@ffmpeg/util')]);
+    ffmpegUtil = util;
+    const ff = new FFmpeg();
+    ff.on('progress', ({ time }) => {
+      if (!webProgressCtx) return;
+      const partProgress = Math.min(1, (time / 1000) / webProgressCtx.durMs);
+      setProgress(((webProgressCtx.partIndex + partProgress) / webProgressCtx.total) * 100,
+        webProgressCtx.partIndex + 1, webProgressCtx.total);
+    });
+    await ff.load({
+      coreURL: await util.toBlobURL(`${FFMPEG_CORE_BASE}/ffmpeg-core.js`, 'text/javascript'),
+      wasmURL: await util.toBlobURL(`${FFMPEG_CORE_BASE}/ffmpeg-core.wasm`, 'application/wasm'),
+    });
+    return ff;
+  })();
+  try { ffmpeg = await ffmpegLoading; return ffmpeg; }
+  catch (e) { ffmpegLoading = null; ffmpeg = null; throw e; }
+}
+
+async function webSplit(plan) {
+  const total = plan.length;
+  progressLabel.textContent = 'ffmpeg ကို ဖွင့်နေသည်…';
+  const ff = await ensureFfmpeg();
+  if (webCancelled) throw new Error('cancelled');
+  progressLabel.textContent = 'ဖြတ်နေသည်…';
+  await ff.writeFile('input.mp4', await ffmpegUtil.fetchFile(picked.file));
+  const base = (picked.name || 'video').replace(/\.[^.]+$/, '') || 'video';
+  const parts = [];
+  try {
+    for (let i = 0; i < total; i++) {
+      if (webCancelled) throw new Error('cancelled');
+      const p = plan[i];
+      const outName = `part${String(i + 1).padStart(2, '0')}.mp4`;
+      webProgressCtx = { partIndex: i, total, durMs: p.durationMs };
+      progressPart.textContent = `အပိုင်း ${i + 1}/${total}`;
+      const code = await ff.exec(['-ss', (p.startMs / 1000).toFixed(3), '-t', (p.durationMs / 1000).toFixed(3),
+        '-i', 'input.mp4', '-map', '0', '-c', 'copy', '-avoid_negative_ts', 'make_zero',
+        '-movflags', '+faststart', outName]);
+      if (code !== 0) throw new Error('ffmpeg error ' + code);
+      if (webCancelled) throw new Error('cancelled');
+      const data = await ff.readFile(outName);
+      const blob = new Blob([data], { type: 'video/mp4' });
+      const url = URL.createObjectURL(blob);
+      parts.push({
+        name: `${base}_part${String(i + 1).padStart(2, '0')}.mp4`,
+        range: `${fmtDuration(p.startMs)}–${fmtDuration(p.startMs + p.durationMs)}`,
+        sizeBytes: blob.size, url, blob, dateMs: Date.now(),
+      });
+      await ff.deleteFile(outName);
+      setProgress(((i + 1) / total) * 100, i + 1, total);
+    }
+  } finally {
+    webProgressCtx = null;
+    try { await ff.deleteFile('input.mp4'); } catch (e) { /* already gone */ }
+  }
+  if (webCancelled) { parts.forEach((p) => URL.revokeObjectURL(p.url)); throw new Error('cancelled'); }
+  return parts;
+}
+
+async function downloadZip(parts) {
+  const { default: JSZip } = await import('jszip');
+  const zip = new JSZip();
+  parts.forEach((p) => zip.file(p.name, p.blob));
+  const blob = await zip.generateAsync({ type: 'blob' });
+  const url = URL.createObjectURL(blob);
+  const base = (picked && picked.name ? picked.name.replace(/\.[^.]+$/, '') : 'video') || 'video';
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${base}_parts.zip`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 pickBtn.addEventListener('click', doPick);
@@ -244,60 +400,111 @@ splitBtn.addEventListener('click', async () => {
   progressPart.textContent = `အပိုင်း 1/${total}`;
   progressLabel.textContent = 'ဖြတ်နေသည်…';
   try {
-    // Explicit boundaries: web and native agree exactly on every part.
-    const r = await Splitter.splitVideo({ parts: plan });
-    clearInterval(elapsedTimer);
-    progressCard.hidden = true;
-    resultList.innerHTML = '';
-    (r.parts || []).forEach((p) => resultList.appendChild(partRow(p)));
-    savedTo.textContent = 'Documents/SpidySplitter/ ထဲ သိမ်းပြီးပါပြီ';
-    resultCard.hidden = false;
-    loadPast();
-    toast(`ပြီးပါပြီ · ${r.parts ? r.parts.length : total} ပိုင်း`);
+    if (isNative) {
+      // Explicit boundaries: web and native agree exactly on every part.
+      const r = await Splitter.splitVideo({ parts: plan });
+      clearInterval(elapsedTimer);
+      progressCard.hidden = true;
+      resultList.innerHTML = '';
+      (r.parts || []).forEach((p) => resultList.appendChild(partRow(p)));
+      savedTo.textContent = 'Documents/SpidySplitter/ ထဲ သိမ်းပြီးပါပြီ';
+      $('zipBtn').hidden = true;
+      resultCard.hidden = false;
+      loadPast();
+      toast(`ပြီးပါပြီ · ${r.parts ? r.parts.length : total} ပိုင်း`);
+    } else {
+      // Web: split in the browser with ffmpeg.wasm.
+      webCancelled = false;
+      const parts = await webSplit(plan);
+      clearInterval(elapsedTimer);
+      progressCard.hidden = true;
+      webParts = parts;
+      resultList.innerHTML = '';
+      parts.forEach((p) => resultList.appendChild(partRow(p)));
+      savedTo.textContent = 'Download လုပ်လို့ရပါပြီ · တစ်ခုချင်းစီ (သို့) ZIP နဲ့ ယူပါ';
+      $('zipBtn').hidden = false;
+      resultCard.hidden = false;
+      webHistory.unshift(...parts);
+      loadPast();
+      toast(`ပြီးပါပြီ · ${parts.length} ပိုင်း`);
+    }
   } catch (e) {
     clearInterval(elapsedTimer);
-    progressLabel.textContent = 'ဖြတ်နေရင်း ရပ်သွားတယ်။ ပြန်စမ်းကြည့်ပါ။';
-    toast('ဖြတ်မရပါ: ' + (e && e.message ? e.message : e), 8000);
+    if (!isNative && webCancelled) {
+      progressLabel.textContent = 'ရပ်လိုက်ပါပြီ။';
+      toast('ဖြတ်တာ ရပ်လိုက်ပါပြီ');
+    } else {
+      progressLabel.textContent = 'ဖြတ်နေရင်း ရပ်သွားတယ်။ ပြန်စမ်းကြည့်ပါ။';
+      toast('ဖြတ်မရပါ: ' + (e && e.message ? e.message : e), 8000);
+    }
   } finally {
     splitBtn.disabled = false;
     pickBtn.disabled = false;
   }
 });
 
+$('zipBtn').addEventListener('click', async () => {
+  if (!webParts.length) return;
+  try { await downloadZip(webParts); }
+  catch (e) { toast('ZIP လုပ်မရပါ: ' + (e && e.message ? e.message : e)); }
+});
+
 $('cancelBtn').addEventListener('click', async () => {
-  try { await Splitter.cancelSplit(); } catch (e) { /* ignore */ }
+  if (isNative) {
+    try { await Splitter.cancelSplit(); } catch (e) { /* ignore */ }
+    return;
+  }
+  // Web: stop the running ffmpeg command; next split re-loads ffmpeg.
+  webCancelled = true;
+  if (ffmpeg) {
+    try { ffmpeg.terminate(); } catch (e) { /* ignore */ }
+    ffmpeg = null;
+    ffmpegLoading = null;
+  }
 });
 
 async function loadPast() {
-  if (!Capacitor.isNativePlatform()) return;
-  try {
-    const r = await Splitter.listParts();
-    // Parts cleared with "အားလုံး ရှင်းမယ်" stay hidden until a newer
-    // split adds fresh parts; the files themselves are never deleted.
-    const clearedAt = Number(localStorage.getItem('spidy-history-cleared-at') || 0);
-    const parts = (r.parts || []).filter((p) => !clearedAt || !p.dateMs || p.dateMs > clearedAt);
-    if (!parts.length) { pastCard.hidden = true; return; }
-    pastList.innerHTML = '';
-    parts.forEach((p) => pastList.appendChild(partRow(p)));
-    pastCard.hidden = false;
-  } catch (e) { /* past list is best-effort */ }
+  if (isNative) {
+    try {
+      const r = await Splitter.listParts();
+      // Parts cleared with "အားလုံး ရှင်းမယ်" stay hidden until a newer
+      // split adds fresh parts; the files themselves are never deleted.
+      const clearedAt = Number(localStorage.getItem('spidy-history-cleared-at') || 0);
+      const parts = (r.parts || []).filter((p) => !clearedAt || !p.dateMs || p.dateMs > clearedAt);
+      if (!parts.length) { pastCard.hidden = true; return; }
+      pastList.innerHTML = '';
+      parts.forEach((p) => pastList.appendChild(partRow(p)));
+      pastCard.hidden = false;
+    } catch (e) { /* past list is best-effort */ }
+    return;
+  }
+  // Web: session-only history (blob URLs live until the page reloads).
+  const clearedAt = Number(localStorage.getItem('spidy-history-cleared-at') || 0);
+  const parts = webHistory.filter((p) => !clearedAt || !p.dateMs || p.dateMs > clearedAt);
+  if (!parts.length) { pastCard.hidden = true; return; }
+  pastList.innerHTML = '';
+  parts.forEach((p) => pastList.appendChild(partRow(p)));
+  pastCard.hidden = false;
 }
 
 $('clearHistoryBtn').addEventListener('click', () => {
   // Display-only clear: the video files stay in Documents/SpidySplitter/.
   localStorage.setItem('spidy-history-cleared-at', String(Date.now()));
+  if (!isNative) {
+    // Free blob URLs that are history-only (current results keep theirs).
+    const currentUrls = new Set(webParts.map((p) => p.url));
+    webHistory.forEach((p) => { if (!currentUrls.has(p.url)) URL.revokeObjectURL(p.url); });
+    webHistory = [];
+  }
   pastList.innerHTML = '';
   pastCard.hidden = true;
   toast('မှတ်တမ်း ရှင်းပြီးပါပြီ · ဖိုင်တွေ မဖျက်ပါ');
 });
 
 // Live progress from the native plugin (per-part + overall %).
-if (Capacitor.isNativePlatform()) {
+if (isNative) {
   Splitter.addListener('splitProgress', (ev) => {
-    const overall = Math.max(0, Math.min(100, Math.round(ev.overallProgress || 0)));
-    progressFill.style.width = overall + '%';
-    progressPct.textContent = overall + '%';
-    if (ev.part && ev.totalParts) progressPart.textContent = `အပိုင်း ${ev.part}/${ev.totalParts}`;
+    setProgress(ev.overallProgress || 0, ev.part, ev.totalParts);
   });
   Splitter.addListener('pickProgress', (ev) => {
     copyNote.hidden = false;
