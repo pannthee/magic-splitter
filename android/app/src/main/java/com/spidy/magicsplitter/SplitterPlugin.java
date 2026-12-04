@@ -22,6 +22,7 @@ import com.arthenica.ffmpegkit.ReturnCode;
 import com.arthenica.ffmpegkit.Statistics;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import org.json.JSONObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -278,7 +279,7 @@ public class SplitterPlugin extends Plugin {
             if (arr == null || arr.length() == 0) return null;
             long[][] out = new long[arr.length()][2];
             for (int i = 0; i < arr.length(); i++) {
-                JSObject o = arr.getJSONObject(i);
+                JSONObject o = arr.getJSONObject(i);
                 long start = (long) o.optDouble("startMs", -1);
                 long dur = (long) o.optDouble("durationMs", -1);
                 if (start < 0 || dur <= 0) return null;
