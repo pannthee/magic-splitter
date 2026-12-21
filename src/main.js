@@ -277,6 +277,7 @@ let ffmpeg = null, ffmpegLoading = null, ffmpegUtil = null;
 let webCancelled = false, webProgressCtx = null;
 let webParts = [];    // current result parts (blob URLs)
 let webHistory = [];  // session-only history (blob URLs live until reload)
+let webSplitWarning = ''; // set when source content ends before the plan does
 const FFMPEG_CORE_BASE = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm';
 
 function setProgress(overall, part, total) {
@@ -332,6 +333,26 @@ async function webSplit(plan) {
       if (webCancelled) throw new Error('cancelled');
       const data = await ff.readFile(outName);
       const blob = new Blob([data], { type: 'video/mp4' });
+      // ffmpeg returns success with a ~262-byte header-only mp4 when -ss
+      // seeks past the actual content (truncated source whose metadata
+      // duration still looks full). Never offer such an empty part as a
+      // download: stop here and say so plainly, keeping the real parts
+      // already made. A genuine partial tail has real size and duration,
+      // so both conditions must hold to call a part empty — that also
+      // protects legitimately tiny parts of small files. Duration is
+      // only probed for small blobs (a browser that cannot decode the
+      // codec must not condemn a large, valid part).
+      if (blob.size < 1048576) {
+        let durMs = 0;
+        try { durMs = await probeDuration(blob); } catch (e) { durMs = 0; }
+        if (!Number.isFinite(durMs) || durMs < 2000) {
+          try { await ff.deleteFile(outName); } catch (e) { /* already gone */ }
+          webSplitWarning = `အပိုင်း ${i + 1}/${total} ကနေစပြီး အကြောင်းအရာ မရှိတော့ဘူး — မူရင်းဖိုင် မပြည့်စုံနိုင်တယ်`
+            + (parts.length ? ` (ရှေ့အပိုင်း ${parts.length} ပိုင်း Download လုပ်လို့ရပါတယ်)` : '');
+          if (!parts.length) throw new Error(webSplitWarning);
+          break;
+        }
+      }
       const url = URL.createObjectURL(blob);
       parts.push({
         name: `${base}_part${String(i + 1).padStart(2, '0')}.mp4`,
@@ -415,6 +436,7 @@ splitBtn.addEventListener('click', async () => {
     } else {
       // Web: split in the browser with ffmpeg.wasm.
       webCancelled = false;
+      webSplitWarning = '';
       const parts = await webSplit(plan);
       clearInterval(elapsedTimer);
       progressCard.hidden = true;
@@ -426,7 +448,8 @@ splitBtn.addEventListener('click', async () => {
       resultCard.hidden = false;
       webHistory.unshift(...parts);
       loadPast();
-      toast(`ပြီးပါပြီ · ${parts.length} ပိုင်း`);
+      if (webSplitWarning) toast(webSplitWarning, 8000);
+      else toast(`ပြီးပါပြီ · ${parts.length} ပိုင်း`);
     }
   } catch (e) {
     clearInterval(elapsedTimer);
@@ -437,6 +460,9 @@ splitBtn.addEventListener('click', async () => {
       progressLabel.textContent = 'ဖြတ်နေရင်း ရပ်သွားတယ်။ ပြန်စမ်းကြည့်ပါ။';
       toast('ဖြတ်မရပါ: ' + (e && e.message ? e.message : e), 8000);
     }
+    // Parts finished before the failure are already saved on the phone;
+    // refresh History so they are visible without another split.
+    if (isNative) loadPast();
   } finally {
     splitBtn.disabled = false;
     pickBtn.disabled = false;

@@ -197,6 +197,20 @@ public class SplitterPlugin extends Plugin {
         }
     }
 
+    /** Duration of a finished part file on disk, 0 if unreadable/empty. */
+    private long probeFileDuration(File f) {
+        MediaMetadataRetriever r = new MediaMetadataRetriever();
+        try {
+            r.setDataSource(f.getAbsolutePath());
+            String d = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            return d != null ? Long.parseLong(d) : 0;
+        } catch (Exception e) {
+            return 0;
+        } finally {
+            try { r.release(); } catch (Exception ignored) { }
+        }
+    }
+
     /** Best-effort real-path resolution for MediaStore / file URIs. */
     private String resolveRealPath(ContentResolver resolver, Uri uri) {
         if ("file".equals(uri.getScheme())) return uri.getPath();
@@ -217,11 +231,11 @@ public class SplitterPlugin extends Plugin {
 
     private void copyUriToFileWithProgress(ContentResolver resolver, Uri uri,
                                            File dst, long totalBytes) throws Exception {
+        long copied = 0;
         try (InputStream in = resolver.openInputStream(uri);
              OutputStream out = new FileOutputStream(dst)) {
             if (in == null) throw new Exception("could not open picked file");
             byte[] buf = new byte[65536];
-            long copied = 0;
             int n;
             while ((n = in.read(buf)) != -1) {
                 out.write(buf, 0, n);
@@ -232,6 +246,14 @@ public class SplitterPlugin extends Plugin {
                     notifyListeners("pickProgress", ev);
                 }
             }
+        }
+        // A stream that ends early would silently leave a truncated cache
+        // file: splitting it yields empty parts past the truncation point
+        // while the metadata duration still looks full. Fail loudly here.
+        if (totalBytes > 0 && copied != totalBytes) {
+            dst.delete();
+            throw new Exception("ဖိုင်ကူးတာ မပြည့်စုံဘူး (" + copied + "/" + totalBytes
+                    + " bytes) — ဖိုင်ကို ပြန်ရွေးကြည့်ပါ");
         }
     }
 
@@ -366,6 +388,23 @@ public class SplitterPlugin extends Plugin {
                         }
                         call.reject("ffmpeg failed on part " + (i + 1) + "/" + totalParts
                                 + (tail.isEmpty() ? "" : " — " + tail));
+                        return;
+                    }
+                    // ffmpeg returns SUCCESS with a ~262-byte header-only mp4
+                    // when -ss seeks past the actual content (truncated source
+                    // whose metadata duration still looks full). Never save
+                    // such an empty part: stop and say so plainly. A genuine
+                    // partial tail (real content, just shorter than planned)
+                    // has both real size and real duration, so it is kept —
+                    // both conditions must hold to call a part empty, which
+                    // also protects legitimately tiny parts of small files.
+                    if (outTmp.length() < 1048576L && probeFileDuration(outTmp) < 2000) {
+                        outTmp.delete();
+                        call.reject("အပိုင်း " + (i + 1) + "/" + totalParts
+                                + " ကနေစပြီး အကြောင်းအရာ မရှိတော့ဘူး — မူရင်းဖိုင် မပြည့်စုံနိုင်တယ်"
+                                + (i > 0
+                                    ? " (ရှေ့အပိုင်း " + i + " ပိုင်း Documents/SpidySplitter/ ထဲမှာ သိမ်းပြီးသား)"
+                                    : ""));
                         return;
                     }
                     try {
